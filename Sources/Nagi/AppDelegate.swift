@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let updater = AppUpdater()
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
+    private var panelWindow: NSWindow!
     private var statusTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -27,9 +28,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pop = NSPopover()
         pop.behavior = .transient
         pop.animates = false
-        pop.contentViewController = hosting
         pop.contentSize = NSSize(width: 390, height: 600)
         popover = pop
+
+        panelWindow = NSWindow(contentRect: NSRect(origin: .zero, size: pop.contentSize),
+                               styleMask: [.titled, .closable, .miniaturizable],
+                               backing: .buffered, defer: false)
+        panelWindow.title = "Nagi"
+        panelWindow.isReleasedWhenClosed = false
+        panelWindow.contentViewController = hosting
+        panelWindow.center()
 
         model.start()
         updater.start()
@@ -40,6 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         RunLoop.main.add(t, forMode: .common)
         statusTimer = t
+        showPanelWindow()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showPanelWindow()
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -76,14 +90,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in self?.updater.check() }
     }
 
+    private func refreshPanel() {
+        model.tick()
+        model.refreshAudio()
+        model.refreshVolumes()
+    }
+
+    private func showPanelWindow() {
+        if let hosting = popover.contentViewController {
+            popover.close()
+            popover.contentViewController = nil
+            panelWindow.contentViewController = hosting
+        }
+        refreshPanel()
+        NSApp.activate(ignoringOtherApps: true)
+        if panelWindow.isMiniaturized { panelWindow.deminiaturize(nil) }
+        panelWindow.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func togglePopover(_ sender: Any?) {
         guard let button = statusItem.button else { return }
-        if popover.isShown {
+        if panelWindow.isVisible || panelWindow.isMiniaturized {
+            showPanelWindow()
+        } else if popover.isShown {
             popover.performClose(sender)
         } else {
-            model.tick()
-            model.refreshAudio()
-            model.refreshVolumes()
+            if let hosting = panelWindow.contentViewController {
+                panelWindow.contentViewController = nil
+                popover.contentViewController = hosting
+            }
+            refreshPanel()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
         }

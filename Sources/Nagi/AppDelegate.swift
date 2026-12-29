@@ -23,12 +23,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.imagePosition = .imageLeading
         }
 
-        let panel = PanelView(updater: updater) { [weak self] in self?.checkForUpdates() }
+        let panel = PanelView(
+            updater: updater,
+            onCheckUpdate: { [weak self] in self?.checkForUpdates() },
+            onResize: { [weak self] height in
+                DispatchQueue.main.async { self?.resizePanel(height: height) }
+            }
+        )
         let hosting = NSHostingController(rootView: panel.environmentObject(model))
         let pop = NSPopover()
         pop.behavior = .transient
         pop.animates = false
-        pop.contentSize = NSSize(width: 390, height: 600)
+        pop.contentSize = NSSize(width: PanelView.width, height: ceil(hosting.view.fittingSize.height))
         popover = pop
 
         panelWindow = NSWindow(contentRect: NSRect(origin: .zero, size: pop.contentSize),
@@ -59,29 +65,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AccessibilityPermissionGuide.shared.dismiss()
         statusTimer?.invalidate()
-        updater.shutdown()
         model.shutdown()
+        updater.shutdown()
     }
 
     private func updateStatus() {
         guard let button = statusItem.button else { return }
-        let snap = model.snapshot
         let title: String
-        if model.cleanActive {
+        if model.cleanMode == .active {
             button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "掃除モード")
-            title = " " + SleepEngine.formatRemaining(model.cleanRemaining)
-        } else if snap.isPreventingSleep {
+            title = ""
+        } else if model.session.isActive {
             button.image = NSImage(systemSymbolName: "moon.zzz.fill", accessibilityDescription: "スリープ防止中")
-            let remaining = SleepEngine.formatRemaining(snap.remaining(at: Date()))
-            title = " \(remaining)"
+            title = " " + model.session.remainingLabel(at: Date())
         } else {
             button.image = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: "Nagi 通常")
             title = ""
         }
         button.image?.isTemplate = true
-        let availability = updater.hasUpdate ? " — アップデートあり" : ""
         button.title = title + (updater.hasUpdate ? " •" : "")
-        button.toolTip = "Nagi — スリープ防止とメニューバーユーティリティ\(availability)"
+        button.toolTip = updater.hasUpdate ? "Nagi（アップデートあり）" : "Nagi"
         button.setAccessibilityHelp(button.toolTip)
     }
 
@@ -90,10 +93,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in self?.updater.check() }
     }
 
-    private func refreshPanel() {
-        model.tick()
-        model.refreshAudio()
-        model.refreshVolumes()
+    private func resizePanel(height: CGFloat) {
+        guard let popover, let panelWindow, height > 0 else { return }
+        let size = NSSize(width: PanelView.width, height: ceil(height))
+        if popover.contentSize != size { popover.contentSize = size }
+        let oldFrame = panelWindow.frame
+        guard panelWindow.contentRect(forFrameRect: oldFrame).size != size else { return }
+        var frame = panelWindow.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin = NSPoint(x: oldFrame.minX, y: oldFrame.maxY - frame.height)
+        panelWindow.setFrame(frame, display: true)
     }
 
     private func showPanelWindow() {
@@ -102,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popover.contentViewController = nil
             panelWindow.contentViewController = hosting
         }
-        refreshPanel()
+        model.tick()
         NSApp.activate(ignoringOtherApps: true)
         if panelWindow.isMiniaturized { panelWindow.deminiaturize(nil) }
         panelWindow.makeKeyAndOrderFront(nil)
@@ -119,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 panelWindow.contentViewController = nil
                 popover.contentViewController = hosting
             }
-            refreshPanel()
+            model.tick()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
         }

@@ -1,47 +1,42 @@
-import Foundation
+import CoreGraphics
 
-public enum CleanStartResult: Equatable {
-    case started
-    case alreadyActive
-    case needsPermission
-}
+public enum CleanMode: Equatable {
+    case inactive
+    case active
 
-/// 掃除モードの純粋な状態機械。入力の遮断そのものはアプリ側の CGEventTap が行う。
-public struct CleanMode {
-    public var duration: TimeInterval
-    public private(set) var endsAt: Date?
-
-    public init(duration: TimeInterval = 300) {
-        self.duration = max(1, duration)
+    public enum StartFailure: Equatable {
+        case permissionRequired
+        case tapUnavailable
     }
 
-    public var isActive: Bool { endsAt != nil }
-
-    public mutating func start(now: Date, permitted: Bool) -> CleanStartResult {
-        if isActive { return .alreadyActive }
-        guard permitted else { return .needsPermission }
-        endsAt = now.addingTimeInterval(duration)
-        return .started
-    }
-
-    /// 緊急解除・手動停止。
-    public mutating func stop() {
-        endsAt = nil
-    }
-
-    /// 時間切れなら終了して true を返す。
-    @discardableResult
-    public mutating func tick(now: Date) -> Bool {
-        guard let endsAt else { return false }
-        if now >= endsAt {
-            self.endsAt = nil
-            return true
+    public mutating func setEnabled(
+        _ enabled: Bool,
+        permitted: Bool,
+        start: () -> Bool,
+        stop: () -> Void
+    ) -> StartFailure? {
+        guard enabled else {
+            if self == .active {
+                stop()
+                self = .inactive
+            }
+            return nil
         }
-        return false
+        guard self == .inactive else { return nil }
+        guard permitted else { return .permissionRequired }
+        guard start() else { return .tapUnavailable }
+        self = .active
+        return nil
     }
 
-    public func remaining(at now: Date) -> TimeInterval {
-        guard let endsAt else { return 0 }
-        return max(0, endsAt.timeIntervalSince(now))
+    public static let eventMask: CGEventMask = [CGEventType.keyDown, .keyUp, .flagsChanged]
+        .reduce(0) { $0 | (1 << $1.rawValue) }
+
+    public static func suppresses(_ type: CGEventType) -> Bool {
+        type.rawValue < CGEventMask.bitWidth && eventMask & (1 << type.rawValue) != 0
+    }
+
+    public static func isEmergencyRelease(type: CGEventType, keyCode: @autoclosure () -> Int64, flags: CGEventFlags) -> Bool {
+        type == .keyDown && flags.isSuperset(of: [.maskControl, .maskAlternate, .maskCommand]) && keyCode() == 53
     }
 }

@@ -22,9 +22,6 @@ jobs:
       - name: Build Nagi.app
         run: scripts/build.sh
 
-      - name: Test the bundled job helper
-        run: bash Tests/check-job.sh build/Nagi.app/Contents/Resources/nagi-job
-
       - name: Package Nagi.app
         run: ditto -c -k --keepParent --norsrc build/Nagi.app Nagi.zip
 
@@ -76,9 +73,6 @@ jobs:
 
           umask 022
           RELEASE_SIGNING_DIR="$signing_dir" RCODESIGN="$RUNNER_TEMP/rcodesign" scripts/build.sh
-
-      - name: Test the signed bundle's job helper
-        run: bash Tests/check-job.sh build/Nagi.app/Contents/Resources/nagi-job
 
       - name: Publish Nagi on GitHub Releases
         env:

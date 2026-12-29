@@ -1,12 +1,15 @@
-name: Build
+name: Build and Release
 
-on: push
+on:
+  push:
+    branches: ["**"]
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.ref != 'refs/heads/main'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,3 +33,54 @@ jobs:
           path: Nagi.zip
           archive: false
           if-no-files-found: error
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Swift tests
+        run: swift test
+
+      - name: Install the release signing tool
+        run: |
+          cd "$RUNNER_TEMP"
+          archive=apple-codesign-0.29.0-aarch64-apple-darwin
+          curl --fail --silent --show-error --location --retry 3 -o "$archive.tar.gz" \
+            "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$archive.tar.gz"
+          echo "d1a532150adaf90048260d76359261aa716abafc45c53c5dc18845029184334a  $archive.tar.gz" | shasum -a 256 --check
+          tar -xzf "$archive.tar.gz" --strip-components 1 "$archive/rcodesign"
+
+      - name: Build and sign Nagi.app
+        env:
+          RELEASE_CERTIFICATE_P12: ${{ secrets.RELEASE_CERTIFICATE_P12 }}
+          RELEASE_CERTIFICATE_PASSWORD: ${{ secrets.RELEASE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/release-signing.XXXXXXXX")
+          trap 'rm -rf "$signing_dir"' EXIT
+          printf '%s' "${RELEASE_CERTIFICATE_P12:?Missing signing certificate}" | base64 -D > "$signing_dir/identity.p12"
+          printf '%s' "${RELEASE_CERTIFICATE_PASSWORD:?Missing certificate password}" > "$signing_dir/password"
+          unset RELEASE_CERTIFICATE_P12 RELEASE_CERTIFICATE_PASSWORD
+
+          umask 022
+          RELEASE_SIGNING_DIR="$signing_dir" RCODESIGN="$RUNNER_TEMP/rcodesign" scripts/build.sh
+
+      - name: Test the signed bundle's job helper
+        run: bash Tests/check-job.sh build/Nagi.app/Contents/Resources/nagi-job
+
+      - name: Publish Nagi on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/publish-release.sh build/Nagi.app

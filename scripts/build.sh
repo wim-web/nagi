@@ -1,5 +1,4 @@
 #!/bin/bash
-# Nagi をオフラインでリリースビルドし、ad hoc 署名済みの build/Nagi.app を作る。
 # 使い方: scripts/build.sh
 set -euo pipefail
 
@@ -32,9 +31,8 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/scripts/nagi-job" "$APP/Contents/Resources/nagi-job"
 chmod +x "$APP/Contents/MacOS/Nagi" "$APP/Contents/Resources/nagi-job"
 
-echo "==> ad hoc 署名"
-codesign --force --timestamp=none --sign - "$APP"
-codesign --verify --deep --strict --verbose=2 "$APP"
+echo "==> 署名"
+"$ROOT/scripts/sign-app.sh" "$APP"
 
 echo "==> 自己診断（オフライン・純粋ロジックのみ）"
 "$APP/Contents/MacOS/Nagi" --self-test | tail -1

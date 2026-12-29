@@ -1,10 +1,15 @@
 import AppKit
 import NagiCore
 
+if let installerExit = AppUpdater.runInstallerIfRequested() {
+    exit(installerExit)
+}
+
 let arguments = CommandLine.arguments
 
 if arguments.contains("--version") {
-    print("Nagi 1.0.0")
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
+    print("Nagi \(version)")
     exit(0)
 }
 

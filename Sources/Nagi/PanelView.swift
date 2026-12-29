@@ -336,6 +336,8 @@ private struct SectionTitle: View {
 @MainActor
 struct PanelView: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var updater: AppUpdater
+    private let onCheckUpdate: @MainActor () -> Void
     @State private var ruleKind = 0
     @State private var ruleText = ""
     @State private var ruleLabel = ""
@@ -345,6 +347,12 @@ struct PanelView: View {
     @State private var addingRule = false
     @State private var showDetails = false
     @State private var showDeviceDetails = true
+
+    init(updater: AppUpdater? = nil, onCheckUpdate: (@MainActor () -> Void)? = nil) {
+        let updater = updater ?? AppUpdater()
+        self.updater = updater
+        self.onCheckUpdate = onCheckUpdate ?? updater.check
+    }
 
     private var active: Bool { model.snapshot.isPreventingSleep }
 
@@ -1036,6 +1044,17 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Button(updater.status) { onCheckUpdate() }
+                    .buttonStyle(.link)
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .lineLimit(1)
+                    .disabled(updater.isBusy)
+                Text("Nagi \(updater.version)")
+                    .font(.system(size: 10, design: .rounded))
+                    .foregroundStyle(Palette.sub)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
             Button {
                 model.stopAll()
@@ -1065,7 +1084,6 @@ struct PanelView: View {
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.capsule.opacity(0.7)))
             }
             .buttonStyle(.plain)
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.top, 2)

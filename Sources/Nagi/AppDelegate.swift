@@ -1,0 +1,77 @@
+import AppKit
+import SwiftUI
+import NagiCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var model: AppModel!
+    private var statusItem: NSStatusItem!
+    private var popover: NSPopover!
+    private var statusTimer: Timer?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        model = AppModel()
+        NSApp.setActivationPolicy(.accessory)
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+            button.image = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: "Nagi")
+            button.imagePosition = .imageLeading
+            button.toolTip = "Nagi — スリープ防止とメニューバーユーティリティ"
+        }
+
+        let hosting = NSHostingController(rootView: PanelView().environmentObject(model))
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = false
+        pop.contentViewController = hosting
+        pop.contentSize = NSSize(width: 390, height: 600)
+        popover = pop
+
+        model.start()
+        updateStatus()
+
+        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.updateStatus() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        statusTimer = t
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        statusTimer?.invalidate()
+        model.shutdown()
+    }
+
+    private func updateStatus() {
+        guard let button = statusItem.button else { return }
+        let snap = model.snapshot
+        if model.cleanActive {
+            button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "掃除モード")
+            button.title = " " + SleepEngine.formatRemaining(model.cleanRemaining)
+        } else if snap.isPreventingSleep {
+            button.image = NSImage(systemSymbolName: "moon.zzz.fill", accessibilityDescription: "スリープ防止中")
+            let remaining = SleepEngine.formatRemaining(snap.remaining(at: Date()))
+            button.title = " \(remaining)"
+        } else {
+            button.image = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: "Nagi 通常")
+            button.title = ""
+        }
+        button.image?.isTemplate = true
+    }
+
+    @objc private func togglePopover(_ sender: Any?) {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(sender)
+        } else {
+            model.tick()
+            model.refreshAudio()
+            model.refreshVolumes()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+}

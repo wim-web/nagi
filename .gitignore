@@ -1,0 +1,23 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# ビルド出力・生成物
+build/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+*.iconset/
+*.icns
+
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# ローカルの一時ファイル
+*.log
+*.tmp

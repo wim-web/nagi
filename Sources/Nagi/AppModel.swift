@@ -398,9 +398,7 @@ final class AppModel: ObservableObject {
     }
 
     func openAccessibilitySettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        AccessibilityPermissionGuide.shared.openSettings()
     }
 
     // MARK: - 追加機能

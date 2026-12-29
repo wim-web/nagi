@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        AccessibilityPermissionGuide.shared.dismiss()
         statusTimer?.invalidate()
         updater.shutdown()
         model.shutdown()

@@ -472,21 +472,21 @@ struct PanelView: View {
                 }
                 if let error = model.cleanError { message(error).padding(.leading, 37) }
 
-                if model.blueutilPath != nil || model.bluetoothEnabled {
-                    Divider().overlay(Palette.hairline)
-                    Toggle(isOn: Binding(get: { model.bluetoothEnabled }, set: { model.setBluetoothEnabled($0) })) {
-                        controlLabel(
-                            "Bluetooth",
-                            detail: model.blueutilPath == nil ? "blueutil の導入が必要です" : "スリープ中だけ一時オフ",
-                            icon: "antenna.radiowaves.left.and.right"
-                        )
-                    }
-                    .toggleStyle(.switch)
-                    .tint(Palette.toggleOn)
-                    .help("スリープ中は Bluetooth キーボードやマウスを使えません。")
-
-                    if let error = model.bluetoothError { message(error).padding(.leading, 37) }
+                Divider().overlay(Palette.hairline)
+                Toggle(isOn: Binding(get: { model.bluetoothEnabled }, set: { model.setBluetoothEnabled($0) })) {
+                    controlLabel(
+                        "Bluetooth",
+                        detail: model.bluetoothAvailable ? "スリープ中だけ一時オフ" : "この Mac では利用できません",
+                        icon: "antenna.radiowaves.left.and.right"
+                    )
                 }
+                .toggleStyle(.switch)
+                .tint(Palette.toggleOn)
+                .disabled(!model.bluetoothAvailable)
+                .help("スリープ中は Bluetooth キーボードやマウスを使えません。")
+
+                if let notice = model.bluetoothPermissionNotice { message(notice).padding(.leading, 37) }
+                if let error = model.bluetoothError { message(error).padding(.leading, 37) }
             }
         }
     }

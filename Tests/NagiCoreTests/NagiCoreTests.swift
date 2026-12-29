@@ -119,59 +119,50 @@ final class CleanModeTests: XCTestCase {
 final class BluetoothRestoreLogicTests: XCTestCase {
     func testOriginallyOffStaysOff() {
         var bluetooth = BluetoothRestoreLogic()
-        XCTAssertTrue(bluetooth.prepareForSleep(currentPower: { false }, turnOff: {
-            XCTFail("Bluetooth was already off")
-            return true
-        }))
-        XCTAssertTrue(bluetooth.restore {
-            XCTFail("Bluetooth was already off before sleep")
-            return true
-        })
+        var powerRequests: [Bool] = []
+        bluetooth.prepareForSleep(currentPower: { false }, turnOff: { powerRequests.append(false) })
+        bluetooth.restore { powerRequests.append(true) }
+        XCTAssertTrue(powerRequests.isEmpty)
     }
 
-    func testSuccessfulPowerOffIsBalancedByExactlyOneRestore() {
+    func testUnknownPowerStateDoesNotChangePower() {
         var bluetooth = BluetoothRestoreLogic()
-        var power = true
-        XCTAssertTrue(bluetooth.prepareForSleep(currentPower: { power }, turnOff: {
-            power = false
-            return true
-        }))
-        XCTAssertFalse(power)
-        XCTAssertTrue(bluetooth.restore {
-            power = true
-            return true
-        })
-        XCTAssertTrue(power)
-        XCTAssertTrue(bluetooth.restore {
-            XCTFail("Bluetooth was already restored")
-            return true
-        })
+        var powerRequests: [Bool] = []
+        bluetooth.prepareForSleep(currentPower: { nil }, turnOff: { powerRequests.append(false) })
+        bluetooth.restore { powerRequests.append(true) }
+        XCTAssertTrue(powerRequests.isEmpty)
     }
 
-    func testFailedPowerOffDoesNotRestore() {
+    func testDuplicateNotificationsWithLaggingPowerStateSendOneRequestEach() {
         var bluetooth = BluetoothRestoreLogic()
-        XCTAssertFalse(bluetooth.prepareForSleep(currentPower: { true }, turnOff: { false }))
-        XCTAssertTrue(bluetooth.restore {
-            XCTFail("Bluetooth was not turned off")
+        var powerRequests: [Bool] = []
+        bluetooth.prepareForSleep(currentPower: { true }, turnOff: { powerRequests.append(false) })
+        bluetooth.prepareForSleep(currentPower: {
+            XCTFail("A power-off request is already pending")
             return true
-        })
+        }, turnOff: { powerRequests.append(false) })
+        XCTAssertEqual(powerRequests, [false])
+
+        bluetooth.restore { powerRequests.append(true) }
+        bluetooth.restore { powerRequests.append(true) }
+        XCTAssertEqual(powerRequests, [false, true])
     }
 
-    func testFailedRestoreCanBeRetried() {
+    func testNextSleepUsesNewPowerState() {
         var bluetooth = BluetoothRestoreLogic()
-        XCTAssertTrue(bluetooth.prepareForSleep(currentPower: { true }, turnOff: { true }))
-        XCTAssertFalse(bluetooth.restore { false })
-        var restored = false
-        XCTAssertTrue(bluetooth.restore {
-            restored = true
-            return true
-        })
-        XCTAssertTrue(restored)
+        var powerRequests: [Bool] = []
+        bluetooth.prepareForSleep(currentPower: { true }, turnOff: { powerRequests.append(false) })
+        bluetooth.restore { powerRequests.append(true) }
+        bluetooth.prepareForSleep(currentPower: { false }, turnOff: { powerRequests.append(false) })
+        bluetooth.restore { powerRequests.append(true) }
+        XCTAssertEqual(powerRequests, [false, true])
     }
 
-    func testBlueutilPowerParsing() {
-        XCTAssertEqual(Blueutil.parsePower("1\n"), true)
-        XCTAssertEqual(Blueutil.parsePower("0\n"), false)
-        XCTAssertNil(Blueutil.parsePower("not available"))
+    func testNativePowerStateValues() {
+        XCTAssertEqual(BluetoothPowerController.decodePowerState(0), false)
+        XCTAssertEqual(BluetoothPowerController.decodePowerState(1), true)
+        for unknownState in [Int32.min, -1, 2, Int32.max] {
+            XCTAssertNil(BluetoothPowerController.decodePowerState(unknownState))
+        }
     }
 }

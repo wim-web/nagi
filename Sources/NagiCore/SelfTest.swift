@@ -46,18 +46,24 @@ public enum SelfTest {
         check("緊急解除キー", CleanMode.isEmergencyRelease(type: .keyDown, keyCode: 53, flags: [.maskControl, .maskAlternate, .maskCommand]))
 
         var bluetooth = BluetoothRestoreLogic()
-        var power = true
-        let prepared = bluetooth.prepareForSleep(currentPower: { power }, turnOff: {
-            power = false
-            return true
-        })
-        check("スリープ前に Bluetooth をオフ", prepared && !power)
-        let restored = bluetooth.restore {
-            power = true
-            return true
+        var powerRequests: [Bool] = []
+        bluetooth.prepareForSleep(currentPower: { true }, turnOff: { powerRequests.append(false) })
+        bluetooth.prepareForSleep(currentPower: { true }, turnOff: { powerRequests.append(false) })
+        check("スリープ前に Bluetooth を一度だけオフ", powerRequests == [false])
+        bluetooth.restore { powerRequests.append(true) }
+        bluetooth.restore { powerRequests.append(true) }
+        check("復帰時に Bluetooth を一度だけオン", powerRequests == [false, true])
+
+        powerRequests.removeAll()
+        for power: Bool? in [false, nil] {
+            bluetooth.prepareForSleep(currentPower: { power }, turnOff: { powerRequests.append(false) })
+            bluetooth.restore { powerRequests.append(true) }
         }
-        check("Bluetooth を元に戻す", restored && power)
-        check("blueutil の出力を判定", Blueutil.parsePower("0") == false && Blueutil.parsePower("1") == true)
+        check("電源状態がオフまたは不明なら Bluetooth を操作しない", powerRequests.isEmpty)
+        check("Bluetooth の電源状態を判定",
+              BluetoothPowerController.decodePowerState(0) == false
+              && BluetoothPowerController.decodePowerState(1) == true
+              && [Int32.min, -1, 2, Int32.max].allSatisfy { BluetoothPowerController.decodePowerState($0) == nil })
 
         return Result(passed: passed, failed: failed, lines: lines)
     }

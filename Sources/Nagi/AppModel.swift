@@ -1,10 +1,11 @@
 import AppKit
 import Combine
+import CoreBluetooth
 import Foundation
 import NagiCore
 
 @MainActor
-final class AppModel: ObservableObject {
+final class AppModel: NSObject, ObservableObject, CBCentralManagerDelegate {
     @Published private(set) var session = SleepSession.off
     @Published private(set) var displayMode: DisplayMode
     @Published private(set) var assertionError: String?
@@ -19,10 +20,28 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var bluetoothEnabled: Bool
     @Published private(set) var bluetoothError: String?
-    let blueutilPath: String?
+    @Published private var bluetoothAuthorization: CBManagerAuthorization?
+
+    var bluetoothAvailable: Bool { bluetoothPower != nil }
+
+    var bluetoothPermissionNotice: String? {
+        guard bluetoothAvailable, let bluetoothAuthorization else { return nil }
+        switch bluetoothAuthorization {
+        case .allowedAlways:
+            return nil
+        case .notDetermined:
+            return bluetoothEnabled ? "Bluetooth の許可が必要です。スイッチを一度オフにしてからオンにしてください。" : nil
+        case .denied, .restricted:
+            return "「システム設定」＞「プライバシーとセキュリティ」＞「Bluetooth」で Nagi の許可を確認してください。"
+        @unknown default:
+            return "Bluetooth の使用が許可されていません。"
+        }
+    }
 
     private let blocker = CleanInputBlocker()
     private let assertion = SleepAssertionController()
+    private let bluetoothPower = BluetoothPowerController()
+    private var bluetoothPermissionRequest: CBCentralManager?
     private var bluetooth = BluetoothRestoreLogic()
     private var timer: Timer?
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -34,12 +53,13 @@ final class AppModel: ObservableObject {
         static let customMinutes = "nagi.customMinutes"
     }
 
-    init() {
+    override init() {
         let defaults = UserDefaults.standard
         displayMode = defaults.string(forKey: Keys.displayMode).flatMap(DisplayMode.init(rawValue:)) ?? .allowSleep
         customMinutesText = defaults.string(forKey: Keys.customMinutes) ?? "45"
         bluetoothEnabled = defaults.bool(forKey: Keys.bluetooth)
-        blueutilPath = Blueutil.locate()
+        super.init()
+        if bluetoothEnabled { refreshBluetoothAuthorization() }
     }
 
     func start() {
@@ -89,6 +109,8 @@ final class AppModel: ObservableObject {
         if cleanMode == .active && (!permitted || !blocker.isOperational) {
             handleTapFailure()
         }
+
+        if bluetoothAuthorization != nil && NSApp.isActive { refreshBluetoothAuthorization() }
     }
 
     func startTimer(minutes: Double) {
@@ -137,23 +159,58 @@ final class AppModel: ObservableObject {
     }
 
     func setBluetoothEnabled(_ enabled: Bool) {
+        if enabled {
+            guard bluetoothAvailable else { return }
+            refreshBluetoothAuthorization()
+            if bluetoothAuthorization == .notDetermined, bluetoothPermissionRequest == nil {
+                bluetoothPermissionRequest = CBCentralManager(
+                    delegate: self, queue: nil, options: [CBCentralManagerOptionShowPowerAlertKey: false]
+                )
+            }
+            guard bluetoothAuthorization == .allowedAlways else { return }
+            bluetoothError = nil
+        }
+        bluetoothPermissionRequest = nil
         bluetoothEnabled = enabled
         defaults.set(enabled, forKey: Keys.bluetooth)
-        if !enabled { restoreBluetooth() }
+        if !enabled {
+            bluetoothAuthorization = nil
+            restoreBluetooth()
+        }
+    }
+
+    nonisolated func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        MainActor.assumeIsolated {
+            guard central === bluetoothPermissionRequest else { return }
+            refreshBluetoothAuthorization()
+            guard bluetoothAuthorization != .notDetermined else { return }
+            bluetoothPermissionRequest = nil
+            if bluetoothAuthorization == .allowedAlways { setBluetoothEnabled(true) }
+        }
+    }
+
+    private func refreshBluetoothAuthorization() {
+        let authorization = CBManager.authorization
+        if bluetoothAuthorization != authorization { bluetoothAuthorization = authorization }
     }
 
     private func prepareBluetoothForSleep() {
-        guard bluetoothEnabled, let path = blueutilPath else { return }
-        let prepared = bluetooth.prepareForSleep(
-            currentPower: { BlueutilRunner.powerState(path: path) },
-            turnOff: { BlueutilRunner.setPower(path: path, on: false) }
+        guard bluetoothEnabled, let bluetoothPower, CBManager.authorization == .allowedAlways else { return }
+        bluetoothError = nil
+        bluetooth.prepareForSleep(
+            currentPower: bluetoothPower.powerState,
+            turnOff: { bluetoothPower.setPower(false) }
         )
-        bluetoothError = prepared ? nil : "Bluetooth をオフにできませんでした。"
     }
 
     private func restoreBluetooth() {
-        guard let path = blueutilPath else { return }
-        let restored = bluetooth.restore { BlueutilRunner.setPower(path: path, on: true) }
-        bluetoothError = restored ? nil : "Bluetooth をオンに戻せませんでした。"
+        guard let bluetoothPower else { return }
+        bluetooth.restore {
+            guard CBManager.authorization == .allowedAlways else {
+                bluetoothError = "Bluetooth の許可がないためオンに戻せませんでした。"
+                return
+            }
+            bluetoothPower.setPower(true)
+        }
     }
 }

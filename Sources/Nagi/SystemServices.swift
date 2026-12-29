@@ -131,33 +131,3 @@ final class CleanInputBlocker {
         }
     }
 }
-
-enum BlueutilRunner {
-    static func powerState(path: String) -> Bool? {
-        guard let output = run(path: path, arguments: ["--power"]) else { return nil }
-        return Blueutil.parsePower(output)
-    }
-
-    @discardableResult
-    static func setPower(path: String, on: Bool) -> Bool {
-        run(path: path, arguments: ["--power", on ? "1" : "0"]) != nil
-    }
-
-    private static func run(path: String, arguments: [String]) -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            return nil
-        }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-}

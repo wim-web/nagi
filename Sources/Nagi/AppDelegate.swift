@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import NagiCore
 
@@ -9,18 +10,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var panelWindow: NSWindow!
-    private var statusTimer: Timer?
+    private var statusObservation: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model = AppModel()
         NSApp.setActivationPolicy(.accessory)
 
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(togglePopover(_:))
-            button.image = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: "Nagi")
-            button.imagePosition = .imageLeading
+            button.title = ""
+            button.imagePosition = .imageOnly
+
+            statusObservation = Publishers.CombineLatest4(model.$session, model.$cleanMode,
+                                                          model.$bluetoothEnabled, updater.$hasUpdate)
+                .map { session, cleanMode, bluetoothEnabled, hasUpdate in
+                    MenuBarStatus(session: session, cleanMode: cleanMode,
+                                  bluetoothEnabled: bluetoothEnabled, hasUpdate: hasUpdate)
+                }
+                .removeDuplicates()
+                .sink { [weak button] status in
+                    button?.image = status.icon.image
+                    button?.toolTip = status.toolTip
+                    button?.setAccessibilityLabel(status.accessibilityLabel)
+                }
         }
 
         let panel = PanelView(
@@ -47,13 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         model.start()
         updater.start()
-        updateStatus()
-
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.updateStatus() }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        statusTimer = t
         showPanelWindow()
     }
 
@@ -64,28 +71,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AccessibilityPermissionGuide.shared.dismiss()
-        statusTimer?.invalidate()
+        statusObservation?.cancel()
         model.shutdown()
         updater.shutdown()
-    }
-
-    private func updateStatus() {
-        guard let button = statusItem.button else { return }
-        let title: String
-        if model.cleanMode == .active {
-            button.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: "掃除モード")
-            title = ""
-        } else if model.session.isActive {
-            button.image = NSImage(systemSymbolName: "moon.zzz.fill", accessibilityDescription: "スリープ防止中")
-            title = " " + model.session.remainingLabel(at: Date())
-        } else {
-            button.image = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: "Nagi 通常")
-            title = ""
-        }
-        button.image?.isTemplate = true
-        button.title = title + (updater.hasUpdate ? " •" : "")
-        button.toolTip = updater.hasUpdate ? "Nagi（アップデートあり）" : "Nagi"
-        button.setAccessibilityHelp(button.toolTip)
     }
 
     private func checkForUpdates() {

@@ -73,149 +73,16 @@ private struct PanelBackground: View {
     }
 }
 
-// MARK: - イラスト（眠る白いアザラシと三日月）
-
-private struct SleepIllustration: View {
-    var sleeping: Bool
-    @Environment(\.colorScheme) private var scheme
+private struct SealIllustration: View {
+    let icon: MenuBarStatus.Icon
 
     var body: some View {
         Canvas { context, size in
-            // 180x92 の固定ローカル座標で描き、キャンバス中央に収める
-            let s = min(size.width / 180, size.height / 92)
-            let ox = (size.width - 180 * s) / 2
-            let oy = (size.height - 92 * s) / 2
-            func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + x * s, y: oy + y * s) }
-            func R(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-                CGRect(x: ox + x * s, y: oy + y * s, width: w * s, height: h * s)
-            }
-
-            // 三日月
-            let mc = P(150, 23)
-            let mr = 12 * s
-            var crescent = Path()
-            crescent.addArc(center: mc, radius: mr, startAngle: .degrees(55), endAngle: .degrees(305), clockwise: false)
-            crescent.addQuadCurve(to: P(150 + 12 * 0.57, 23 + 12 * 0.82),
-                                  control: P(150 + 12 * 0.05, 23 - 12 * 0.25))
-            crescent.closeSubpath()
-            context.fill(crescent, with: .color(Color(red: 1.0, green: 0.91, blue: 0.62).opacity(0.95)))
-
-            // 星
-            let stars: [(CGFloat, CGFloat, CGFloat)] = [
-                (128, 16, 2.6), (112, 28, 1.8), (160, 42, 1.8), (22, 18, 2.2), (40, 30, 1.6)
-            ]
-            for (x, y, r) in stars {
-                context.fill(Path(ellipseIn: R(x - r, y - r, r * 2, r * 2)),
-                             with: .color(Color.white.opacity(0.92)))
-            }
-
-            // 淡いブルーのもくもく雲（重なり合う一体の雲）
-            let cloudColor = Color(red: 0.86, green: 0.93, blue: 1.0).opacity(scheme == .dark ? 0.42 : 0.95)
-            let cloudLight = Color.white.opacity(scheme == .dark ? 0.30 : 0.92)
-            let cloudShadow = Color(red: 0.66, green: 0.78, blue: 0.97).opacity(scheme == .dark ? 0.28 : 0.60)
-            let puffs: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
-                (54, 76, 21, 14), (78, 78, 25, 17), (104, 77, 24, 16),
-                (128, 79, 19, 13), (44, 81, 16, 10), (142, 82, 13, 9)
-            ]
-            // 雲の影
-            for (cx, cy, rx, ry) in puffs {
-                context.fill(Path(ellipseIn: R(cx - rx, cy - ry + 2.5, rx * 2, ry * 2)),
-                             with: .color(cloudShadow))
-            }
-            // 雲のベース
-            context.fill(Path(roundedRect: R(38, 72, 112, 16), cornerRadius: 8 * s),
-                         with: .color(cloudColor))
-            // もくもくの本体
-            for (cx, cy, rx, ry) in puffs {
-                context.fill(Path(ellipseIn: R(cx - rx, cy - ry, rx * 2, ry * 2)),
-                             with: .color(cloudColor))
-            }
-            // 上面のハイライト
-            for (cx, cy, rx, ry) in puffs.prefix(3) {
-                context.fill(Path(ellipseIn: R(cx - rx * 0.55, cy - ry * 0.85, rx * 1.1, ry * 0.85)),
-                             with: .color(cloudLight))
-            }
-
-            // 白いアザラシの赤ちゃん（体・頭・手足・尾がつながる）
-            let bodyColor = Color(red: 1.0, green: 0.99, blue: 0.97)
-            let shade = Color(red: 0.74, green: 0.83, blue: 0.96).opacity(scheme == .dark ? 0.40 : 0.55)
-
-            // 後ろの尾びれ（胴体に重ねて接続）
-            var tail = Path()
-            tail.move(to: P(112, 68))
-            tail.addQuadCurve(to: P(132, 61), control: P(124, 60))
-            tail.addQuadCurve(to: P(129, 69), control: P(135, 65))
-            tail.addQuadCurve(to: P(131, 76), control: P(135, 73))
-            tail.addQuadCurve(to: P(113, 73), control: P(123, 76))
-            tail.closeSubpath()
-            context.fill(tail, with: .color(bodyColor))
-            context.stroke(tail, with: .color(shade), lineWidth: 0.8 * s)
-
-            // 胴体
-            let bodyRect = R(64, 48, 62, 32)
-            context.fill(Path(ellipseIn: bodyRect.offsetBy(dx: 0, dy: 2 * s)), with: .color(shade))
-            context.fill(Path(ellipseIn: bodyRect), with: .color(bodyColor))
-
-            // 後ろ足
-            context.fill(Path(ellipseIn: R(108, 70, 15, 9)), with: .color(bodyColor))
-            context.stroke(Path(ellipseIn: R(108, 70, 15, 9)), with: .color(shade), lineWidth: 0.8 * s)
-
-            // 前足
-            var frontFlipper = Path()
-            frontFlipper.move(to: P(74, 68))
-            frontFlipper.addQuadCurve(to: P(92, 80), control: P(90, 70))
-            frontFlipper.addQuadCurve(to: P(74, 76), control: P(82, 84))
-            frontFlipper.closeSubpath()
-            context.fill(frontFlipper, with: .color(bodyColor))
-            context.stroke(frontFlipper, with: .color(shade), lineWidth: 0.8 * s)
-
-            // 頭（胴体と重なる）
-            let headRect = R(42, 38, 42, 36)
-            context.fill(Path(ellipseIn: headRect.offsetBy(dx: 0, dy: 2 * s)), with: .color(shade))
-            context.fill(Path(ellipseIn: headRect), with: .color(bodyColor))
-
-            // 口元のふっくら
-            context.fill(Path(ellipseIn: R(45, 54, 22, 16)), with: .color(bodyColor))
-
-            // 閉じた目
-            let eyeInk = Color(red: 0.24, green: 0.29, blue: 0.40)
-            for x in [54.0, 68.0] as [CGFloat] {
-                var eye = Path()
-                eye.move(to: P(x - 3.0, 54))
-                eye.addQuadCurve(to: P(x + 3.0, 54), control: P(x, 54 + (sleeping ? 3.2 : 2.0)))
-                context.stroke(eye, with: .color(eyeInk), style: StrokeStyle(lineWidth: 1.6 * s, lineCap: .round))
-            }
-            // ほっぺ
-            for x in [49.0, 73.0] as [CGFloat] {
-                context.fill(Path(ellipseIn: R(x - 3.2, 58, 6.4, 4.0)),
-                             with: .color(Color(red: 1.0, green: 0.68, blue: 0.72).opacity(0.75)))
-            }
-            // 鼻
-            context.fill(Path(ellipseIn: R(57.5, 58.5, 5.0, 3.4)),
-                         with: .color(Color(red: 0.45, green: 0.52, blue: 0.65)))
-            // ひげ
-            for sign in [-1.0, 1.0] as [CGFloat] {
-                var whisker = Path()
-                let bx = 60 + sign * 7
-                whisker.move(to: P(bx, 61))
-                whisker.addLine(to: P(bx + sign * 7, 59.5))
-                whisker.move(to: P(bx, 62.5))
-                whisker.addLine(to: P(bx + sign * 7, 64))
-                context.stroke(whisker, with: .color(eyeInk.opacity(0.35)), style: StrokeStyle(lineWidth: 0.8 * s, lineCap: .round))
-            }
-
-            // 寝息の z（枠内）
-            if sleeping {
-                let zColor = Color(red: 0.45, green: 0.58, blue: 0.90).opacity(0.85)
-                let zs: [(String, CGFloat, CGFloat, CGFloat)] = [
-                    ("z", 9, 108, 40), ("Z", 12, 121, 28), ("Z", 15, 136, 14)
-                ]
-                for (ch, size, x, y) in zs {
-                    let text = Text(ch).font(.system(size: size * s, weight: .bold, design: .rounded)).foregroundColor(zColor)
-                    context.draw(text, at: P(x, y))
-                }
+            context.withCGContext { cg in
+                NagiArtwork(context: cg).panel(in: size, awake: icon.isAwake, cleaning: icon.isCleaning)
             }
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -312,10 +179,13 @@ struct PanelView: View {
         }
     }
 
+    private var mascot: MenuBarStatus.Icon {
+        MenuBarStatus.Icon(session: model.session, cleanMode: model.cleanMode)
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
-            Image(systemName: "moon.stars.fill")
-                .font(.system(size: 12, weight: .semibold))
+            Image(nsImage: mascot.image)
                 .foregroundStyle(Palette.skyDeep)
                 .frame(width: 27, height: 27)
                 .background(Palette.capsule, in: Circle())
@@ -355,9 +225,8 @@ struct PanelView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    SleepIllustration(sleeping: model.session.isActive)
+                    SealIllustration(icon: mascot)
                         .frame(width: 162, height: 83)
-                        .accessibilityHidden(true)
                 }
                 .padding(.leading, 4)
 

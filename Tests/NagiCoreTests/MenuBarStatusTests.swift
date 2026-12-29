@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 import NagiCore
 
@@ -53,6 +54,32 @@ final class MenuBarStatusTests: XCTestCase {
         for icon in MenuBarStatus.Icon.allCases {
             XCTAssertEqual(icon.image.size, NSSize(width: 20, height: 18))
             XCTAssertTrue(icon.image.isTemplate)
+        }
+    }
+
+    @MainActor
+    func testIconsDrawFourDistinctImagesAtMenuBarScales() async throws {
+        for scale in [1, 2] {
+            let rasters = try MenuBarStatus.Icon.allCases.map { icon in
+                let image = icon.image
+                let width = Int(image.size.width) * scale
+                let context = try XCTUnwrap(CGContext(
+                    data: nil, width: width, height: Int(image.size.height) * scale,
+                    bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                context.clear(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+                context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+                NSGraphicsContext.saveGraphicsState()
+                defer { NSGraphicsContext.restoreGraphicsState() }
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+                image.draw(in: NSRect(origin: .zero, size: image.size))
+
+                let pixels = Data(bytes: try XCTUnwrap(context.data), count: context.bytesPerRow * context.height)
+                XCTAssertTrue(pixels.contains { $0 != 0 }, "\(icon) is blank at \(scale)x")
+                return pixels
+            }
+            XCTAssertEqual(Set(rasters).count, MenuBarStatus.Icon.allCases.count, "Icons match at \(scale)x")
         }
     }
 }
